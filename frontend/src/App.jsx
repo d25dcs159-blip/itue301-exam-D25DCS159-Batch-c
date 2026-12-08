@@ -8,7 +8,6 @@ import BookAppointmentPage from './pages/BookAppointmentPage';
 import MyAppointmentsPage from './pages/MyAppointmentsPage';
 
 const DoctorPanel = lazy(() => import('./pages/DoctorPanel'));
-
 function App() {
   return (
     <AuthProvider>
