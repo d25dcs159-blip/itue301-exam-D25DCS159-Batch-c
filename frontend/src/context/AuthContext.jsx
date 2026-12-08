@@ -1,20 +1,37 @@
 import { createContext, useContext, useState } from 'react';
 
 const AuthContext = createContext(null);
+const AUTH_STORAGE_KEY = 'medislot_auth';
 
-export function AuthProvider({ children }) {
-  const [auth, setAuth] = useState({
+function getInitialAuth() {
+  try {
+    const saved = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      return {
+        user: parsed.user || null,
+        token: parsed.token || null,
+        role: parsed.role || null,
+      };
+    }
+  } catch {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+  }
+
+  return {
     user: null,
     token: null,
     role: null,
-  });
+  };
+}
+
+export function AuthProvider({ children }) {
+  const [auth, setAuth] = useState(getInitialAuth);
 
   const login = ({ user, token, role }) => {
-    setAuth({
-      user,
-      token,
-      role,
-    });
+    const nextAuth = { user, token, role };
+    setAuth(nextAuth);
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextAuth));
   };
 
   const logout = () => {
@@ -23,6 +40,7 @@ export function AuthProvider({ children }) {
       token: null,
       role: null,
     });
+    localStorage.removeItem(AUTH_STORAGE_KEY);
   };
 
   return (

@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import api from '../api/api';
+import { useAuth } from '../context/AuthContext';
 
 const ALLOWED_TIME_SLOTS = [
   '09:00',
@@ -11,49 +14,54 @@ const ALLOWED_TIME_SLOTS = [
   '12:30',
 ];
 
-// Temporary sample doctors for Task 1 frontend development
-const SAMPLE_DOCTORS = [
-  {
-    _id: 'doc-1',
-    name: 'Dr. Aarav Patel',
-    specialization: 'General Physician',
-    consultationFee: 500,
-  },
-  {
-    _id: 'doc-2',
-    name: 'Dr. Meera Shah',
-    specialization: 'Dermatologist',
-    consultationFee: 650,
-  },
-  {
-    _id: 'doc-3',
-    name: 'Dr. Rohan Desai',
-    specialization: 'Cardiologist',
-    consultationFee: 850,
-  },
-];
-
 function BookAppointmentPage() {
-  const [doctors, setDoctors] = useState(SAMPLE_DOCTORS);
+  const { token, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [doctors, setDoctors] = useState([]);
+  const [loadingDoctors, setLoadingDoctors] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     doctorId: '',
     date: '',
     timeSlot: ALLOWED_TIME_SLOTS[0],
     visitType: 'in-person',
   });
-  const [bookingMessage, setBookingMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
-    // Backend integration point (Task 2+):
-    // Fetch doctors dynamically from GET /api/v1/doctors
-    // async function fetchDoctors() {
-    //   const response = await fetch('/api/v1/doctors');
-    //   const data = await response.json();
-    //   setDoctors(data);
-    // }
-    // fetchDoctors();
-    setDoctors(SAMPLE_DOCTORS);
-  }, []);
+    async function fetchDoctors() {
+      setLoadingDoctors(true);
+      setErrorMessage('');
+
+      try {
+        const response = await api.get('/api/v1/doctors', {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        const doctorList =
+          response.data?.doctors || response.data?.data || response.data;
+        setDoctors(Array.isArray(doctorList) ? doctorList : []);
+      } catch (err) {
+        if (err.response?.status === 401) {
+          logout();
+          navigate('/');
+          return;
+        }
+        setErrorMessage(
+          err.response?.data?.message ||
+            err.response?.data?.error ||
+            'Could not load doctors. Please try again.'
+        );
+      } finally {
+        setLoadingDoctors(false);
+      }
+    }
+
+    fetchDoctors();
+  }, [token, logout, navigate]);
 
   // Derive payable fee during rendering (never stored in separate state)
   const selectedDoctor = doctors.find((doc) => doc._id === formData.doctorId);
@@ -71,18 +79,56 @@ function BookAppointmentPage() {
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedDoctor || !formData.date) {
-      setBookingMessage('Please select a doctor and appointment date.');
+    setSuccessMessage('');
+    setErrorMessage('');
+
+    if (!formData.doctorId || !formData.date) {
+      setErrorMessage('Please select a doctor and appointment date.');
       return;
     }
 
-    // Backend integration point (Task 2+):
-    // Send POST /api/v1/appointments with formData
-    setBookingMessage(
-      `Appointment details ready for ${selectedDoctor.name} on ${formData.date} at ${formData.timeSlot} (${formData.visitType}) — Payable fee: ₹${payableFee}.`
-    );
+    setSubmitting(true);
+    try {
+      const response = await api.post(
+        '/api/v1/appointments',
+        {
+          doctorId: formData.doctorId,
+          date: formData.date,
+          timeSlot: formData.timeSlot,
+          visitType: formData.visitType,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const created =
+        response.data?.appointment || response.data?.data || response.data;
+      const appointmentNo = created?.appointmentNo;
+
+      setSuccessMessage(
+        appointmentNo
+          ? `Appointment booked successfully! Appointment No: ${appointmentNo}`
+          : 'Appointment booked successfully!'
+      );
+    } catch (err) {
+      if (err.response?.status === 401) {
+        logout();
+        navigate('/');
+        return;
+      }
+      setErrorMessage(
+        err.response?.data?.message ||
+          err.response?.data?.error ||
+          'Failed to book appointment. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -93,9 +139,8 @@ function BookAppointmentPage() {
           Choose your doctor, preferred date, time slot, and consultation mode.
         </p>
 
-        {bookingMessage && (
-          <p className="alert-info">{bookingMessage}</p>
-        )}
+        {errorMessage && <p className="alert-error">{errorMessage}</p>}
+        {successMessage && <p className="alert-success">{successMessage}</p>}
 
         <form onSubmit={handleSubmit} className="form-stack">
           <div className="form-group">
@@ -105,9 +150,12 @@ function BookAppointmentPage() {
               name="doctorId"
               value={formData.doctorId}
               onChange={handleChange}
+              disabled={loadingDoctors}
               required
             >
-              <option value="">-- Choose a doctor --</option>
+              <option value="">
+                {loadingDoctors ? 'Loading doctors...' : '-- Choose a doctor --'}
+              </option>
               {doctors.map((doctor) => (
                 <option key={doctor._id} value={doctor._id}>
                   {doctor.name} ({doctor.specialization}) - ₹{doctor.consultationFee}
@@ -170,8 +218,8 @@ function BookAppointmentPage() {
             )}
           </div>
 
-          <button type="submit" className="btn-primary">
-            Confirm Appointment
+          <button type="submit" className="btn-primary" disabled={submitting}>
+            {submitting ? 'Booking...' : 'Confirm Appointment'}
           </button>
         </form>
       </div>

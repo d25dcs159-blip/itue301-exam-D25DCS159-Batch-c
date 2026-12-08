@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import api from '../api/api';
 import { useAuth } from '../context/AuthContext';
 
 function LoginPage() {
@@ -11,6 +12,7 @@ function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('patient');
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
@@ -27,27 +29,51 @@ function LoginPage() {
       return;
     }
 
-    // Backend integration point (Task 2+):
-    // Replace this temporary frontend login with POST /api/v1/auth/login or /api/v1/auth/register
-    const inferredRole = isRegisterMode
-      ? role
-      : email.toLowerCase().includes('doctor')
-        ? 'doctor'
-        : 'patient';
+    setLoading(true);
+    try {
+      const endpoint = isRegisterMode
+        ? '/api/v1/auth/register'
+        : '/api/v1/auth/login';
 
-    login({
-      user: {
-        name: isRegisterMode ? name.trim() : email.split('@')[0],
+      const payload = isRegisterMode
+        ? {
+            name: name.trim(),
+            email: email.trim(),
+            password,
+            role,
+          }
+        : {
+            email: email.trim(),
+            password,
+          };
+
+      const response = await api.post(endpoint, payload);
+      const data = response.data?.data || response.data;
+      const userData = data.user || {
+        name: name.trim() || email.split('@')[0],
         email: email.trim(),
-      },
-      token: 'temp-dev-token',
-      role: inferredRole,
-    });
+      };
+      const userRole = data.role || userData.role || 'patient';
 
-    if (inferredRole === 'doctor') {
-      navigate('/doctor');
-    } else {
-      navigate('/book');
+      login({
+        user: userData,
+        token: data.token,
+        role: userRole,
+      });
+
+      if (userRole === 'doctor') {
+        navigate('/doctor');
+      } else {
+        navigate('/book');
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          err.response?.data?.error ||
+          'Authentication failed. Please check your credentials and server connection.'
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -122,8 +148,12 @@ function LoginPage() {
             </div>
           )}
 
-          <button type="submit" className="btn-primary">
-            {isRegisterMode ? 'Register' : 'Login'}
+          <button type="submit" className="btn-primary" disabled={loading}>
+            {loading
+              ? 'Please wait...'
+              : isRegisterMode
+                ? 'Register'
+                : 'Login'}
           </button>
         </form>
 
