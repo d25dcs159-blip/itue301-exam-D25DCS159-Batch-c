@@ -14,18 +14,28 @@ const ALLOWED_TIME_SLOTS = [
 const ALLOWED_VISIT_TYPES = ['in-person', 'video'];
 
 function isValidCalendarDate(dateString) {
-  if (typeof dateString !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+  if (typeof dateString !== 'string') {
     return false;
   }
 
-  const [year, month, day] = dateString.split('-').map(Number);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
+  const trimmed = dateString.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [year, month, day] = trimmed.split('-').map(Number);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
 
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
-  );
+    return (
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() === month - 1 &&
+      parsed.getUTCDate() === day
+    );
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+    const parsed = new Date(trimmed);
+    return !Number.isNaN(parsed.getTime());
+  }
+
+  return false;
 }
 
 function validateAppointmentId(req, res, next) {

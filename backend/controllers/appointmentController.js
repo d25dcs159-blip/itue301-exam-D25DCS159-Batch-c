@@ -9,10 +9,46 @@ const ALLOWED_STATUSES = [
   'cancelled',
 ];
 
-function generateAppointmentNo() {
-  const randomPart = Math.floor(1000 + Math.random() * 9000);
-  const timePart = Date.now().toString().slice(-4);
-  return `MS-${timePart}${randomPart}`;
+const FORWARD_TRANSITIONS = {
+  booked: ['checked-in', 'cancelled'],
+  'checked-in': ['in-consultation', 'cancelled'],
+  'in-consultation': ['completed'],
+  completed: [],
+  cancelled: [],
+};
+
+function normalizeDateToUTC(dateInput) {
+  const trimmed = String(dateInput).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [year, month, day] = trimmed.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+  }
+
+  const parsed = new Date(trimmed);
+  return new Date(
+    Date.UTC(
+      parsed.getUTCFullYear(),
+      parsed.getUTCMonth(),
+      parsed.getUTCDate(),
+      0,
+      0,
+      0,
+      0
+    )
+  );
+}
+
+async function generateUniqueAppointmentNo() {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const timePart = Date.now().toString().slice(-5);
+    const randomPart = Math.floor(100 + Math.random() * 900);
+    const candidate = `MS-${timePart}${randomPart}`;
+    const exists = await Appointment.exists({ appointmentNo: candidate });
+    if (!exists) {
+      return candidate;
+    }
+  }
+  return `MS-${Date.now()}`;
 }
 
 async function bookAppointment(req, res, next) {
@@ -27,9 +63,19 @@ async function bookAppointment(req, res, next) {
       });
     }
 
+    if (!doctor.isAvailable) {
+      return res.status(400).json({
+        success: false,
+        message: 'Selected doctor is currently unavailable for appointments.',
+      });
+    }
+
+    const normalizedDate = normalizeDateToUTC(date);
+
+    // Prevent double booking unless the previous appointment was cancelled
     const existingBooking = await Appointment.findOne({
       doctor: doctorId,
-      date,
+      date: normalizedDate,
       timeSlot,
       status: { $ne: 'cancelled' },
     });
@@ -41,17 +87,20 @@ async function bookAppointment(req, res, next) {
       });
     }
 
+    // Calculate fee strictly on the server
     const payableFee =
       visitType === 'video'
         ? Math.round(doctor.consultationFee * 0.8)
         : doctor.consultationFee;
 
+    const appointmentNo = await generateUniqueAppointmentNo();
+
     const appointment = await Appointment.create({
-      appointmentNo: generateAppointmentNo(),
+      appointmentNo,
       patient: req.user.id,
       doctor: doctor._id,
       doctorName: doctor.name,
-      date,
+      date: normalizedDate,
       timeSlot,
       visitType,
       fee: payableFee,
@@ -70,9 +119,9 @@ async function bookAppointment(req, res, next) {
 
 async function getMyAppointments(req, res, next) {
   try {
-    const appointments = await Appointment.find({ patient: req.user.id }).sort({
-      createdAt: -1,
-    });
+    const appointments = await Appointment.find({ patient: req.user.id })
+      .populate('doctor', 'name specialization consultationFee isAvailable')
+      .sort({ createdAt: -1 });
 
     res.status(200).json({
       success: true,
@@ -86,7 +135,8 @@ async function getMyAppointments(req, res, next) {
 async function getAllAppointments(req, res, next) {
   try {
     const appointments = await Appointment.find()
-      .populate('patient', 'name email')
+      .populate('patient', 'name email phone')
+      .populate('doctor', 'name specialization consultationFee')
       .sort({ date: 1, timeSlot: 1 });
 
     res.status(200).json({
@@ -151,6 +201,14 @@ async function updateAppointmentStatus(req, res, next) {
       return res.status(404).json({
         success: false,
         message: 'Appointment not found.',
+      });
+    }
+
+    const allowedNextStatuses = FORWARD_TRANSITIONS[appointment.status] || [];
+    if (!allowedNextStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid forward status transition from "${appointment.status}" to "${status}".`,
       });
     }
 

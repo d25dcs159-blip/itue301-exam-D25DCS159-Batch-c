@@ -18,7 +18,10 @@ function errorHandler(err, req, res, next) {
       .join(', ');
   } else if (err.code === 11000) {
     statusCode = 409;
-    message = 'Duplicate value already exists.';
+    const duplicateField = err.keyPattern ? Object.keys(err.keyPattern)[0] : null;
+    message = duplicateField
+      ? `Duplicate value for ${duplicateField}. Please use a different value.`
+      : 'Duplicate value already exists.';
   } else if (err.name === 'CastError') {
     statusCode = 400;
     message = 'Invalid resource identifier.';

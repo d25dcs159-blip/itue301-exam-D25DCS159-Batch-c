@@ -12,7 +12,7 @@ function signToken(user) {
 
 async function register(req, res, next) {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, phone, password } = req.body;
 
     if (!name || !email || !password) {
       return res.status(400).json({
@@ -29,24 +29,21 @@ async function register(req, res, next) {
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    const existingUser = await User.findOne({ email: normalizedEmail });
-    if (existingUser) {
-      return res.status(409).json({
-        success: false,
-        message: 'An account with this email already exists.',
-      });
-    }
-
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // Registration always assigns patient role regardless of request body
-    const user = await User.create({
+    const userPayload = {
       name: String(name).trim(),
       email: normalizedEmail,
       password: hashedPassword,
       role: 'patient',
-    });
+    };
 
+    if (phone !== undefined && phone !== '') {
+      userPayload.phone = String(phone).trim();
+    }
+
+    const user = await User.create(userPayload);
     const token = signToken(user);
 
     res.status(201).json({
@@ -57,6 +54,7 @@ async function register(req, res, next) {
         _id: user._id,
         name: user.name,
         email: user.email,
+        phone: user.phone,
         role: user.role,
       },
     });
@@ -104,6 +102,7 @@ async function login(req, res, next) {
         _id: user._id,
         name: user.name,
         email: user.email,
+        phone: user.phone,
         role: user.role,
       },
     });
