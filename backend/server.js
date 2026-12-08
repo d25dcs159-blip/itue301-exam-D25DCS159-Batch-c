@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const connectDB = require('./config/db');
 const seedInitialData = require('./utils/seedData');
+const registerReminderListener = require('./listeners/reminderListener');
 const requestLogger = require('./middleware/requestLogger');
 const {
   notFoundHandler,
@@ -15,10 +16,14 @@ const appointmentRoutes = require('./routes/appointmentRoutes');
 
 const app = express();
 
+// Register event listeners once
+registerReminderListener();
+
 // Global middleware
 app.use(
   cors({
     origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    exposedHeaders: ['X-Cache'],
   })
 );
 app.use(express.json());
